@@ -1,0 +1,165 @@
+<!doctype html>
+  <html lang="mk">
+  <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Salon Lumen — Admin</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .wrap { max-width: 880px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+  thead th { text-align: left; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-dim); padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  tbody td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: none; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 100px; font-size: 0.76rem; font-weight: 600; }
+  .pill.confirmed { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
+  .pill.cancelled { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); }
+  .cancel-btn {
+        border: 1px solid var(--line); background: transparent; color: var(--bad); padding: 6px 12px;
+    border-radius: 100px; font: inherit; font-size: 0.8rem; cursor: pointer;
+}
+  .cancel-btn:hover { border-color: var(--bad); }
+  .cancel-btn:disabled { opacity: 0.4; cursor: default; }
+  .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 18px; flex-wrap: wrap; }
+  .toolbar input { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-alt); color: var(--ink); font: inherit; }
+  .login-card { max-width: 380px; margin: 80px auto 0; }
+  .overflow { overflow-x: auto; }
+</style>
+    </head>
+    <body>
+
+    <div class="wrap">
+      <header class="top">
+        <div class="brand"><span class="mark" aria-hidden="true"></span>Salon Lumen · Admin</div>
+        <a class="top-link" href="index.html">← Кон резервации</a>
+      </header>
+
+      <div id="loginView" class="card login-card">
+        <h2>Најава</h2>
+        <div class="field">
+          <label for="userInput">Корисничко име</label>
+          <input type="text" id="userInput" autocomplete="username">
+        </div>
+        <div class="field">
+          <label for="passInput">Лозинка</label>
+          <input type="password" id="passInput" autocomplete="current-password">
+        </div>
+        <button class="btn" id="loginBtn">Најави се</button>
+        <div class="msg" id="loginMsg"></div>
+      </div>
+
+      <div id="adminView" style="display:none;">
+        <p class="eyebrow">Преглед</p>
+        <h1 class="display" style="font-size:1.9rem;">Сите резервации</h1>
+        <div class="toolbar">
+          <input type="date" id="filterDate">
+          <button class="cancel-btn" id="clearFilter" type="button" style="color:var(--ink-dim);">Прикажи ги сите</button>
+          <button class="cancel-btn" id="logoutBtn" type="button" style="margin-left:auto;color:var(--ink-dim);">Одјави се</button>
+        </div>
+        <div class="card overflow">
+      <table>
+            <thead>
+          <tr><th>Датум</th><th>Час</th><th>Клиент</th><th>Телефон</th><th>Услуга</th><th>Статус</th><th></th></tr>
+            </thead>
+            <tbody id="bookingsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <footer class="note">
+        Заштитено со HTTP Basic Auth (<code>ADMIN_USER</code> / <code>ADMIN_PASSWORD</code> во <code>.env</code>).
+  </footer>
+    </div>
+
+    <script>
+    (function () {
+      var authHeader = sessionStorage.getItem('salonAdminAuth') || '';
+
+  var loginView = document.getElementById('loginView');
+      var adminView = document.getElementById('adminView');
+      var loginMsg = document.getElementById('loginMsg');
+  var bookingsBody = document.getElementById('bookingsBody');
+  var filterDate = document.getElementById('filterDate');
+
+  function showLogin(msg) {
+        loginView.style.display = 'block';
+        adminView.style.display = 'none';
+        if (msg) { loginMsg.textContent = msg; loginMsg.className = 'msg show err'; }
+    }
+      function showAdmin() {
+        loginView.style.display = 'none';
+        adminView.style.display = 'block';
+      }
+
+  function fmtStatus(s) {
+        return s === 'cancelled'
+                ? '<span class="pill cancelled">Откажана</span>'
+                : '<span class="pill confirmed">Потврдена</span>';
+  }
+
+  function loadBookings() {
+        var url = '/api/bookings' + (filterDate.value ? '?date=' + encodeURIComponent(filterDate.value) : '');
+    fetch(url, { headers: { Authorization: authHeader } })
+      .then(function (r) {
+        if (r.status === 401) { sessionStorage.removeItem('salonAdminAuth'); showLogin('Сесијата истече. Најави се повторно.'); throw new Error('unauth'); }
+        return r.json();
+      })
+      .then(function (rows) {
+                if (!rows.length) {
+          bookingsBody.innerHTML = '<tr><td colspan="7" class="slot-empty" style="padding:20px;">Нема резервации.</td></tr>';
+          return;
+                }
+        bookingsBody.innerHTML = rows.map(function (b) {
+                    return '<tr>' +
+                                  '<td>' + b.date + '</td>' +
+                                  '<td>' + b.time + '</td>' +
+                                  '<td>' + b.customer_name + '</td>' +
+                                  '<td>' + b.customer_phone + '</td>' +
+                                  '<td>' + b.service_name + '</td>' +
+                                  '<td>' + fmtStatus(b.status) + '</td>' +
+                                  '<td>' + (b.status === 'confirmed' ? '<button class="cancel-btn" data-id="' + b.id + '">Откажи</button>' : '') + '</td>' +
+                                  '</tr>';
+                      }).join('');
+        })
+      .catch(function (err) { if (err.message !== 'unauth') console.error(err); });
+      }
+
+  bookingsBody.addEventListener('click', function (e) {
+        var btn = e.target.closest('.cancel-btn');
+    if (!btn) return;
+    if (!confirm('Дали сте сигурни дека сакате да ја откажете резервацијава?')) return;
+    btn.disabled = true;
+    fetch('/api/bookings/' + btn.dataset.id, { method: 'DELETE', headers: { Authorization: authHeader } })
+      .then(function (r) { if (!r.ok) throw new Error(); return loadBookings(); })
+      .catch(function () { alert('Не успеа откажувањето.'); btn.disabled = false; });
+});
+
+  filterDate.addEventListener('change', loadBookings);
+  document.getElementById('clearFilter').addEventListener('click', function () { filterDate.value = ''; loadBookings(); });
+      document.getElementById('logoutBtn').addEventListener('click', function () {
+        sessionStorage.removeItem('salonAdminAuth');
+    authHeader = '';
+          showLogin('');
+                loginMsg.className = 'msg';
+  });
+
+  document.getElementById('loginBtn').addEventListener('click', function () {
+        var u = document.getElementById('userInput').value;
+    var p = document.getElementById('passInput').value;
+    var header = 'Basic ' + btoa(u + ':' + p);
+    fetch('/api/bookings', { headers: { Authorization: header } })
+      .then(function (r) {
+        if (!r.ok) { loginMsg.textContent = 'Погрешни податоци.'; loginMsg.className = 'msg show err'; return; }
+        authHeader = header;
+        sessionStorage.setItem('salonAdminAuth', header);
+        showAdmin();
+        loadBookings();
+      });
+                                                                               });
+
+  if (authHeader) { showAdmin(); loadBookings(); } else { showLogin(); }
+})();
+</script>
+  </body>
+  </html>
+  

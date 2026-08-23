@@ -1,0 +1,183 @@
+<!doctype html>
+  <html lang="mk">
+  <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Salon Lumen — Резервации</title>
+  <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+
+  <div class="wrap">
+    <header class="top">
+      <div class="brand"><span class="mark" aria-hidden="true"></span>Salon Lumen</div>
+      <a class="top-link" href="admin.html">Admin →</a>
+    </header>
+
+    <p class="eyebrow">Резервирај термин</p>
+    <h1 class="display">Закажи го<br>твојот термин</h1>
+    <p class="lede">Избери услуга, датум и слободен термин — потврдата е веднаш, без чекање на телефон.</p>
+
+    <form id="bookingForm">
+      <div class="card">
+        <h2>1. Избери услуга</h2>
+        <div class="service-grid" id="serviceGrid">
+          <p class="slot-empty">Вчитување услуги...</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>2. Избери датум и термин</h2>
+        <div class="field">
+          <label for="dateInput">Датум</label>
+          <input type="date" id="dateInput" required>
+        </div>
+        <div id="slotsContainer">
+          <p class="slot-empty">Прво избери датум.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>3. Твоите податоци</h2>
+        <div class="field">
+          <label for="nameInput">Име и презиме</label>
+          <input type="text" id="nameInput" placeholder="Марија Николовска" required>
+        </div>
+        <div class="field">
+          <label for="phoneInput">Телефон</label>
+          <input type="tel" id="phoneInput" placeholder="070 123 456" required>
+        </div>
+        <button class="btn" type="submit" id="submitBtn">Потврди резервација</button>
+        <div class="msg" id="msgBox"></div>
+      </div>
+    </form>
+
+    <footer class="note">
+      Овој фронтенд комуницира со реален бекенд (<code>/api/services</code>, <code>/api/availability</code>, <code>/api/bookings</code>)<br>
+      напишан во Express + SQLite — стартувај го проектот локално со <code>npm install && npm start</code>.
+    </footer>
+  </div>
+
+  <script>
+  (function () {
+    var selectedService = null;
+  var selectedTime = null;
+  var services = [];
+
+  var serviceGrid = document.getElementById('serviceGrid');
+    var dateInput = document.getElementById('dateInput');
+  var slotsContainer = document.getElementById('slotsContainer');
+  var form = document.getElementById('bookingForm');
+  var submitBtn = document.getElementById('submitBtn');
+  var msgBox = document.getElementById('msgBox');
+
+    var today = new Date();
+  dateInput.min = today.toISOString().slice(0, 10);
+  dateInput.value = today.toISOString().slice(0, 10);
+
+  function money(n) { return n + ' ден.'; }
+
+  function loadServices() {
+        fetch('/api/services')
+        .then(function (r) { return r.json(); })
+      .then(function (data) {
+        services = data;
+        serviceGrid.innerHTML = services.map(function (s) {
+                    return '<div class="service-opt" data-id="' + s.id + '" tabindex="0" role="button">' +
+              '<div class="n">' + s.name + '</div>' +
+                                  '<div class="p">' + s.duration_minutes + ' мин · ' + money(s.price) + '</div></div>';
+        }).join('');
+      })
+      .catch(function () {
+          serviceGrid.innerHTML = '<p class="slot-empty">Не успеав да ги вчитам услугите. Дали серверот работи?</p>';
+      });
+  }
+
+    serviceGrid.addEventListener('click', function (e) {
+          var opt = e.target.closest('.service-opt');
+      if (!opt) return;
+    selectedService = Number(opt.dataset.id);
+    document.querySelectorAll('.service-opt').forEach(function (el) { el.classList.remove('selected'); });
+    opt.classList.add('selected');
+  });
+
+  function loadSlots() {
+        selectedTime = null;
+    var date = dateInput.value;
+    if (!date) return;
+    slotsContainer.innerHTML = '<p class="slot-empty">Вчитување термини...</p>';
+    fetch('/api/availability?date=' + encodeURIComponent(date))
+        .then(function (r) { return r.json(); })
+      .then(function (data) {
+                if (!data.available || !data.available.length) {
+          slotsContainer.innerHTML = '<p class="slot-empty">Нема слободни термини за овој датум.</p>';
+          return;
+                }
+        var takenSet = {};
+        (data.taken || []).forEach(function (t) { takenSet[t] = true; });
+        var allTimes = data.available.concat(data.taken || []).sort();
+        slotsContainer.innerHTML = '<div class="slot-grid">' + allTimes.map(function (t) {
+                    var isTaken = !!takenSet[t];
+          return '<button type="button" class="slot-btn" data-time="' + t + '" ' + (isTaken ? 'disabled' : '') + '>' + t + '</button>';
+            }).join('') + '</div>';
+            })
+                  .catch(function () {
+                    slotsContainer.innerHTML = '<p class="slot-empty">Грешка при вчитување термини.</p>';
+          });
+        }
+
+  slotsContainer.addEventListener('click', function (e) {
+        var btn = e.target.closest('.slot-btn');
+    if (!btn || btn.disabled) return;
+    selectedTime = btn.dataset.time;
+    document.querySelectorAll('.slot-btn').forEach(function (el) { el.classList.remove('selected'); });
+    btn.classList.add('selected');
+  });
+
+  dateInput.addEventListener('change', loadSlots);
+
+  function showMsg(text, ok) {
+        msgBox.textContent = text;
+    msgBox.className = 'msg show ' + (ok ? 'ok' : 'err');
+  }
+
+  form.addEventListener('submit', function (e) {
+        e.preventDefault();
+    msgBox.className = 'msg';
+    if (!selectedService) return showMsg('Избери услуга.', false);
+    if (!selectedTime) return showMsg('Избери термин.', false);
+
+    var payload = {
+      service_id: selectedService,
+      customer_name: document.getElementById('nameInput').value.trim(),
+      customer_phone: document.getElementById('phoneInput').value.trim(),
+      date: dateInput.value,
+      time: selectedTime
+};
+
+    submitBtn.disabled = true;
+    fetch('/api/bookings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+      })
+            .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
+      .then(function (res) {
+        if (!res.ok) throw new Error(res.data.error || 'Настана грешка.');
+        showMsg('Резервацијата е потврдена за ' + payload.date + ' во ' + payload.time + '. Ви благодарим!', true);
+        form.reset();
+        selectedService = null;
+        document.querySelectorAll('.service-opt').forEach(function (el) { el.classList.remove('selected'); });
+        loadSlots();
+        })
+      .catch(function (err) { showMsg(err.message, false); })
+              .finally(function () { submitBtn.disabled = false; });
+      });
+
+  loadServices();
+  loadSlots();
+  })();
+</script>
+  </body>
+  </html>
+  

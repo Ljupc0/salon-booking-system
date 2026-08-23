@@ -1,0 +1,6 @@
+node_modules/
+.env
+bookings.db
+bookings.db-shm
+bookings.db-wal
+.DS_Store
